@@ -1,0 +1,37 @@
+# Local build products
+.gradle/
+**/build/
+.local-build/
+dist/
+work/
+outputs/
+local.properties
+*.apk
+*.aab
+*.dex
+*.class
+
+# Credentials, device identities, and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+signing-password.txt
+*credential*
+*pairing-code*
+*device-identity*
+
+# IDE and private runtime artifacts
+.idea/
+*.iml
+.vscode/
+*.log
+*.dump
+*.hprof
+screenshots/
+captures/
