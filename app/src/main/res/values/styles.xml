@@ -1,0 +1,20 @@
+<resources>
+    <style name="RemoteTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#0E161D</item>
+        <item name="android:colorAccent">#89E7C0</item>
+        <item name="android:textColorPrimary">#EFF4F3</item>
+        <item name="android:textColorSecondary">#A1B5BC</item>
+        <item name="android:textColorHint">#A1B5BC</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:alertDialogTheme">@style/RemoteDialog</item>
+    </style>
+    <style name="RemoteDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#89E7C0</item>
+        <item name="android:windowBackground">#1C2831</item>
+        <item name="android:textColorPrimary">#EFF4F3</item>
+        <item name="android:textColorSecondary">#A1B5BC</item>
+        <item name="android:textColorHint">#A1B5BC</item>
+    </style>
+</resources>

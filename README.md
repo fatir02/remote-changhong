@@ -4,6 +4,15 @@ Aplikasi remote Android untuk mengontrol TV **Changhong** dari HP. Pengujian dil
 
 Proyek terdiri dari aplikasi HP dan Pendamping Remote yang dipasang pada TV. Kompatibilitas model lain perlu diuji. TV perlu menyediakan Android TV Remote Service. HP dan TV menggunakan jaringan Wi-Fi yang sama.
 
+## Pembaruan versi 0.2
+
+- Ikon launcher baru untuk aplikasi HP dan pendamping TV.
+- D-pad lingkaran dan ikon kontrol Material yang konsisten.
+- Tombol Keyboard serta Saluran TV tetap tersedia saat halaman digulir.
+- Perbaikan jarak, area sentuh, status koneksi, inset sistem, dan tampilan kosong pratinjau.
+
+APK berhasil dibangun dan diverifikasi. Tampilan versi ini diperiksa pada emulator Android 15. Pengujian kontrol langsung pada TV belum diulang untuk pembaruan UI ini.
+
 ## Fitur
 
 - Tombol arah, OK, kembali, beranda, volume, hening, sumber input, saluran, dan kontrol media.
@@ -32,7 +41,7 @@ Versi minimum manifest adalah Android 8. Pengujian perangkat keras dilakukan pad
 1. Bangun APK HP dari modul app dan APK TV dari modul tv.
 2. Pasang APK HP pada HP dan APK TV pada TV.
 3. Buka Pendamping Remote pada TV.
-4. Buka Remote Changhong pada HP, pilih Hubungkan, lalu cari TV atau masukkan alamat IP TV.
+4. Buka Remote Changhong pada HP, pilih Sambung, lalu cari TV atau masukkan alamat IP TV.
 5. Masukkan kode pairing remote yang muncul di layar TV pada aplikasi HP.
 
 Port standar Android TV Remote adalah **6466** untuk kontrol dan **6467** untuk pairing. Port debugging nirkabel Android merupakan koneksi terpisah untuk pemasangan aplikasi dari komputer.
@@ -64,7 +73,7 @@ Kode pairing pengguna, IP pribadi, sertifikat perangkat, kunci signing, kata san
 
 ## Kontrol beda jaringan
 
-Aplikasi menyediakan menu Hubungkan kemudian Jarak jauh melalui VPN. Pasang Tailscale pada HP dan Android TV, login ke akun yang sama, aktifkan koneksi VPN di kedua perangkat, lalu masukkan alamat IPv4 Tailscale TV pada menu tersebut.
+Aplikasi menyediakan menu Sambung kemudian Jarak jauh melalui VPN. Pasang Tailscale pada HP dan Android TV, login ke akun yang sama, aktifkan koneksi VPN di kedua perangkat, lalu masukkan alamat IPv4 Tailscale TV pada menu tersebut.
 
 TV harus tetap terhubung ke internet dan layanan remote tersedia. Pratinjau sesi baru tetap meminta persetujuan berbagi layar pada TV. Kecepatan lintas internet bergantung pada jaringan kedua perangkat dan jalur VPN.
 

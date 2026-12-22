@@ -7,6 +7,8 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -18,6 +20,10 @@ public class MainActivity extends Activity implements TvConnection.Listener {
     private final int background=Color.rgb(14,22,29), panel=Color.rgb(28,40,49);
     private final int ink=Color.rgb(239,244,243), muted=Color.rgb(161,181,188), accent=Color.rgb(137,231,192);
     private TextView status;
+    private View statusDot;
+    private TextView previewPlaceholder;
+    private boolean previewRequested;
+    private ScrollView contentScroll;
     private TvConnection connection;
     private ScreenPreview preview;
     private ChannelClient channelClient;
@@ -48,86 +54,149 @@ public class MainActivity extends Activity implements TvConnection.Listener {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(background);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(background);
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        else getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         prefs=getSharedPreferences("tv",MODE_PRIVATE);
         connection=new TvConnection(this,this);
         channelClient=new ChannelClient(this,connection);
         nsd=(NsdManager)getSystemService(NSD_SERVICE);
-        ScrollView scroll=new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(background);
+        int side=dp(20)+Math.max(0,(getResources().getDisplayMetrics().widthPixels-dp(600))/2);
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22),dp(24),dp(22),dp(26));
-        scroll.addView(root);
-        TextView title=label("Remote",34,ink);
+        root.setBackgroundColor(background);
+        root.setOnApplyWindowInsetsListener((view,insets)->{
+            if(Build.VERSION.SDK_INT>=30) {
+                android.graphics.Insets bars=insets.getInsets(
+                    WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            } else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        LinearLayout header=new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(side,dp(8),side,dp(12));
+        LinearLayout titleGroup=new LinearLayout(this);
+        titleGroup.setOrientation(LinearLayout.VERTICAL);
+        TextView title=label("Remote TV",24,ink);
         title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        root.addView(title);
-        TextView name=label("CHANGHONG · AI PONT",12,muted);
-        name.setLetterSpacing(.12f);
-        root.addView(name);
-        LinearLayout connectRow=row(root,12);
+        titleGroup.addView(title);
+        titleGroup.addView(label("Changhong · AI PONT",13,muted));
+        header.addView(titleGroup,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton more=iconButton("Kontrol lainnya",R.drawable.ic_more,panel,ink);
+        more.setOnClickListener(v->more());
+        header.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        root.addView(header);
+        contentScroll=new ScrollView(this);
+        contentScroll.setFillViewport(false);
+        contentScroll.setClipToPadding(false);
+        contentScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(side,0,side,dp(24));
+        contentScroll.addView(body);
+        root.addView(contentScroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout connectionRow=row(body,0);
+        connectionRow.setGravity(Gravity.CENTER_VERTICAL);
+        connectionRow.setPadding(dp(14),dp(10),dp(10),dp(10));
+        connectionRow.setBackground(drawable(panel,16));
+        statusDot=new View(this);
+        statusDot.setBackground(drawable(muted,6));
+        LinearLayout.LayoutParams dotParams=new LinearLayout.LayoutParams(dp(8),dp(8));
+        dotParams.rightMargin=dp(10);
+        connectionRow.addView(statusDot,dotParams);
         status=label("Belum terhubung",13,muted);
-        connectRow.addView(status,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button choose=button("Hubungkan",panel,ink);
-        choose.setOnClickListener(v -> settings());
-        connectRow.addView(choose,new LinearLayout.LayoutParams(dp(115),dp(48)));
+        status.setMaxLines(3);
+        connectionRow.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        Button choose=button("Sambung",Color.rgb(43,65,69),ink);
+        choose.setOnClickListener(v->settings());
+        LinearLayout.LayoutParams chooseParams=new LinearLayout.LayoutParams(dp(110),dp(48));
+        chooseParams.leftMargin=dp(10);
+        connectionRow.addView(choose,chooseParams);
         controls=new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
-        root.addView(controls);
-        LinearLayout apps=row(controls,14);
-        shortcut(apps,"YouTube","youtube",Color.rgb(70,36,41));
-        shortcut(apps,"Netflix","netflix",Color.rgb(62,35,43));
-        shortcut(apps,"Spotify","spotify",Color.rgb(26,61,47));
+        body.addView(controls);
+        LinearLayout apps=row(controls,16);
+        shortcut(apps,"YouTube","youtube",Color.rgb(63,34,40));
+        shortcut(apps,"Netflix","netflix",Color.rgb(60,32,39));
+        shortcut(apps,"Spotify","spotify",Color.rgb(26,54,43));
         LinearLayout settings=row(controls,8);
-        shortcut(settings,"Wi-Fi TV","wifi",panel);
-        shortcut(settings,"Bluetooth TV","bluetooth",panel);
-        shortcut(settings,"Setelan TV","settings",panel);
-        LinearLayout top=row(controls,18);
-        key(top,"Daya",26,false);
-        key(top,"Input",178,false);
-        key(top,"Hening",164,false);
-        LinearLayout up=row(controls,18);
-        space(up);
-        key(up,"▲",19,true);
-        space(up);
-        LinearLayout middle=row(controls,6);
-        key(middle,"◀",21,true);
-        Button ok=key(middle,"OK",23,false);
-        ok.setBackground(drawable(accent,24));
-        ok.setBackgroundTintList(ColorStateList.valueOf(accent));
-        ok.setTextColor(background);
-        key(middle,"▶",22,true);
-        LinearLayout down=row(controls,6);
-        space(down);
-        key(down,"▼",20,true);
-        space(down);
-        LinearLayout navigation=row(controls,14);
-        key(navigation,"Kembali",4,false);
-        key(navigation,"Beranda",3,false);
-        key(navigation,"Aplikasi",284,false);
-        LinearLayout volume=row(controls,18);
-        key(volume,"Vol −",25,true);
-        key(volume,"Vol +",24,true);
-        key(volume,"CH −",167,true);
-        key(volume,"CH +",166,true);
-        LinearLayout channelRow=row(controls,10);
+        shortcutIcon(settings,"Wi-Fi",R.drawable.ic_wifi,"wifi");
+        shortcutIcon(settings,"Bluetooth",R.drawable.ic_bluetooth,"bluetooth");
+        shortcutIcon(settings,"Setelan TV",R.drawable.ic_settings,"settings");
+        LinearLayout power=row(controls,18);
+        iconKey(power,"Daya",R.drawable.ic_power,26,false);
+        iconKey(power,"Input",R.drawable.ic_input,178,false);
+        iconKey(power,"Hening",R.drawable.ic_mute,164,false);
+        addDpad(controls);
+        LinearLayout navigation=row(controls,12);
+        iconKey(navigation,"Kembali",R.drawable.ic_back,4,false);
+        iconKey(navigation,"Beranda",R.drawable.ic_home,3,false);
+        iconKey(navigation,"Aplikasi",R.drawable.ic_apps,284,false);
+        LinearLayout adjustments=row(controls,16);
+        addAdjustment(adjustments,"Volume",25,24);
+        addAdjustment(adjustments,"Channel",167,166);
+        addPreview(body);
+        LinearLayout footer=new LinearLayout(this);
+        footer.setPadding(side,dp(10),side,dp(10));
+        footer.setBackgroundColor(Color.rgb(19,32,39));
+        Button keyboard=button("Keyboard",accent,background);
+        keyboard.setContentDescription("Keyboard HP");
+        addLeadingIcon(keyboard,R.drawable.ic_keyboard,background);
+        keyboard.setOnClickListener(v->keyboard());
+        add(footer,keyboard,56);
         channelButton=button("Saluran TV",panel,ink);
+        addLeadingIcon(channelButton,R.drawable.ic_channels,ink);
         channelButton.setOnClickListener(v->channels());
-        add(channelRow,channelButton,54);
-        LinearLayout tools=row(controls,10);
-        Button keyboard=button("Keyboard HP",accent,background);
-        keyboard.setOnClickListener(v -> keyboard());
-        add(tools,keyboard,54);
-        Button more=button("Lainnya",panel,ink);
-        more.setOnClickListener(v -> more());
-        add(tools,more,54);
-        TextView hint=label("Tahan tombol arah atau volume untuk mengulang.",12,muted);
-        hint.setPadding(0,dp(18),0,0);
-        root.addView(hint);
-        addPreview(root);
-        setContentView(scroll);
+        add(footer,channelButton,56);
+        root.addView(footer);
+        setContentView(root);
+        root.requestApplyInsets();
+    }
+    private void addDpad(LinearLayout parent) {
+        FrameLayout pad=new FrameLayout(this);
+        pad.setBackground(drawable(Color.rgb(27,43,51),120));
+        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(dp(224),dp(224));
+        layout.gravity=Gravity.CENTER_HORIZONTAL;
+        layout.topMargin=dp(12);
+        parent.addView(pad,layout);
+        dpadKey(pad,"Atas",R.drawable.ic_up,19,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        dpadKey(pad,"Bawah",R.drawable.ic_down,20,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        dpadKey(pad,"Kiri",R.drawable.ic_left,21,Gravity.LEFT|Gravity.CENTER_VERTICAL);
+        dpadKey(pad,"Kanan",R.drawable.ic_right,22,Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        Button ok=button("OK",accent,background);
+        ok.setTextSize(19);
+        ok.setContentDescription("Pilih atau OK");
+        ok.setBackground(ripple(accent,40));
+        bindKey(ok,23,false);
+        FrameLayout.LayoutParams center=new FrameLayout.LayoutParams(dp(80),dp(80),Gravity.CENTER);
+        pad.addView(ok,center);
+    }
+    private void dpadKey(FrameLayout parent,String name,int resource,int key,int gravity) {
+        ImageButton button=iconButton(name,resource,Color.TRANSPARENT,ink);
+        bindKey(button,key,true);
+        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(dp(56),dp(56),gravity);
+        layout.setMargins(dp(4),dp(4),dp(4),dp(4));
+        parent.addView(button,layout);
+    }
+    private void addAdjustment(LinearLayout parent,String title,int minus,int plus) {
+        LinearLayout group=new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams groupParams=new LinearLayout.LayoutParams(0,-2,1);
+        if(parent.getChildCount()>0)groupParams.leftMargin=dp(12);
+        parent.addView(group,groupParams);
+        TextView label=label(title,12,muted);
+        label.setPadding(dp(4),0,0,dp(6));
+        group.addView(label);
+        LinearLayout buttons=new LinearLayout(this);
+        group.addView(buttons);
+        ImageButton down=iconButton(title+" turun",R.drawable.ic_remove,panel,ink);
+        bindKey(down,minus,true);add(buttons,down,52);
+        ImageButton up=iconButton(title+" naik",R.drawable.ic_add,panel,ink);
+        bindKey(up,plus,true);add(buttons,up,52);
     }
     @Override public void onResume() {
         super.onResume();
@@ -145,6 +214,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         connection.disconnect();
         channelClient.cancel();channelsLoading=false;
         channelButton.setEnabled(true);channelButton.setText("Saluran TV");
+        previewRequested=false;
         if(preview!=null)preview.stop(false);
         if(pairingDialog!=null) pairingDialog.dismiss();
         super.onPause();
@@ -162,16 +232,60 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         drawable.setColor(color);drawable.setCornerRadius(dp(radius));
         return drawable;
     }
+    private Drawable ripple(int color,int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(40,145,229,191)),
+            drawable(color,radius),drawable(Color.WHITE,radius));
+    }
+    private Drawable icon(int resource,int color,int size) {
+        Drawable image=getDrawable(resource).mutate();
+        image.setTint(color);
+        image.setBounds(0,0,dp(size),dp(size));
+        return image;
+    }
     private Button button(String value,int color,int textColor) {
         Button button=new Button(this);
-        button.setText(value);button.setTextSize(13);button.setAllCaps(false);
-        button.setTextColor(textColor);button.setTypeface(Typeface.create("sans-serif-medium",0));
-        button.setBackground(drawable(color,16));
-        button.setBackgroundTintList(ColorStateList.valueOf(color));
-        button.setPadding(dp(4),0,dp(4),0);
+        button.setText(value);button.setTextSize(14);button.setAllCaps(false);
+        button.setTextColor(textColor);
+        button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        button.setBackgroundTintList(null);
+        button.setBackground(ripple(color,16));
+        button.setPadding(dp(10),dp(4),dp(10),dp(4));
         button.setMinWidth(0);button.setMinimumWidth(0);
+        button.setMinHeight(dp(48));button.setMinimumHeight(dp(48));
         button.setStateListAnimator(null);
+        button.setMaxLines(2);
         return button;
+    }
+    private ImageButton iconButton(String name,int resource,int color,int textColor) {
+        ImageButton button=new ImageButton(this);
+        button.setContentDescription(name);
+        button.setTooltipText(name);
+        button.setImageDrawable(icon(resource,textColor,24));
+        button.setBackground(ripple(color,16));
+        button.setPadding(dp(12),dp(12),dp(12),dp(12));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        return button;
+    }
+    private void addLeadingIcon(Button button,int resource,int color) {
+        button.setCompoundDrawables(icon(resource,color,20),null,null,null);
+        button.setCompoundDrawablePadding(dp(8));
+    }
+    private void iconKey(LinearLayout row,String name,int resource,int key,boolean repeatable) {
+        Button button=button(name,panel,ink);
+        button.setTextSize(12);
+        button.setCompoundDrawables(null,icon(resource,ink,22),null,null);
+        button.setCompoundDrawablePadding(dp(3));
+        button.setContentDescription(name);
+        bindKey(button,key,repeatable);
+        add(row,button,60);
+    }
+    private void shortcutIcon(LinearLayout row,String name,int resource,String target) {
+        Button button=button(name,panel,ink);
+        button.setTextSize(11);
+        button.setCompoundDrawables(null,icon(resource,muted,20),null,null);
+        button.setCompoundDrawablePadding(dp(3));
+        button.setOnClickListener(v->connection.launch(target));
+        add(row,button,60);
     }
     private LinearLayout row(LinearLayout parent,int margin) {
         LinearLayout row=new LinearLayout(this);
@@ -186,25 +300,26 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         if(row.getChildCount()>0) params.leftMargin=dp(8);
         row.addView(view,params);
     }
-    private void space(LinearLayout row){add(row,new View(this),64);}
-    private Button key(LinearLayout row,String name,int key,boolean repeatable) {
-        Button button=button(name,panel,ink);
-        button.setContentDescription(name);
-        button.setOnClickListener(v -> {
+    private void bindKey(View button,int key,boolean repeatable) {
+        button.setOnClickListener(v->{
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             connection.key(key);
         });
-        if(repeatable) button.setOnTouchListener((v,event) -> {
+        if(repeatable)button.setOnTouchListener((v,event)->{
             if(event.getAction()==MotionEvent.ACTION_DOWN) {
-                repeatKey=key;
-                handler.postDelayed(repeat,400);
+                repeatKey=key;handler.postDelayed(repeat,400);
             }
             if(event.getAction()==MotionEvent.ACTION_UP || event.getAction()==MotionEvent.ACTION_CANCEL) {
                 repeatKey=-1;handler.removeCallbacks(repeat);
             }
             return false;
         });
-        add(row,button,64);
+    }
+    private Button key(LinearLayout row,String name,int key,boolean repeatable) {
+        Button button=button(name,panel,ink);
+        button.setContentDescription(name);
+        bindKey(button,key,repeatable);
+        add(row,button,60);
         return button;
     }
     private void shortcut(LinearLayout row,String name,String target,int color) {
@@ -213,7 +328,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             connection.launch(target);
         });
-        add(row,button,54);
+        add(row,button,52);
     }
     private EditText input(String hint) {
         EditText edit=new EditText(this);
@@ -375,9 +490,9 @@ public class MainActivity extends Activity implements TvConnection.Listener {
     }
     private void addPreview(LinearLayout root) {
         TextView heading=label("Layar TV",22,ink);
-        heading.setPadding(0,dp(26),0,dp(8));
+        heading.setPadding(0,dp(28),0,dp(6));
         root.addView(heading);
-        previewStatus=label("Pasang Pendamping Remote di TV untuk melihat layar dan memakai kursor.",13,muted);
+        previewStatus=label("Mulai dari HP, lalu setujui berbagi layar di TV.",13,muted);
         root.addView(previewStatus);
         previewImage=new ImageView(this) {
             @Override public void sendAccessibilityEventUnchecked(android.view.accessibility.AccessibilityEvent event) {
@@ -386,14 +501,31 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         };
         previewImage.setBackground(drawable(panel,16));
         previewImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,dp(185));
-        imageParams.topMargin=dp(12);
-        root.addView(previewImage,imageParams);
+        FrameLayout frame=new FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                int width=View.MeasureSpec.getSize(widthSpec);
+                super.onMeasure(widthSpec,View.MeasureSpec.makeMeasureSpec(
+                    Math.round(width*9f/16f),View.MeasureSpec.EXACTLY));
+            }
+        };
+        frame.setBackground(drawable(panel,16));
+        frame.setClipToOutline(true);
+        frame.addView(previewImage,new FrameLayout.LayoutParams(-1,-1));
+        previewPlaceholder=label("Pratinjau layar TV",14,muted);
+        previewPlaceholder.setGravity(Gravity.CENTER);
+        previewPlaceholder.setCompoundDrawables(null,icon(R.drawable.ic_tv,muted,32),null,null);
+        previewPlaceholder.setCompoundDrawablePadding(dp(8));
+        FrameLayout.LayoutParams emptyParams=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER);
+        frame.addView(previewPlaceholder,emptyParams);
+        LinearLayout.LayoutParams frameParams=new LinearLayout.LayoutParams(-1,-2);
+        frameParams.topMargin=dp(12);
+        root.addView(frame,frameParams);
         preview=new ScreenPreview(this,connection,new ScreenPreview.Listener(){
             public void status(String value){runOnUiThread(()->previewStatus.setText(value));}
             public void frame(android.graphics.Bitmap bitmap){
                 runOnUiThread(()->{
-                    if(!resumed){bitmap.recycle();return;}
+                    if(!resumed || !previewRequested){bitmap.recycle();return;}
+                    previewPlaceholder.setVisibility(View.GONE);
                     BitmapHolder old=currentFrame;
                     currentFrame=new BitmapHolder(bitmap);
                     previewImage.setImageBitmap(bitmap);
@@ -437,29 +569,47 @@ public class MainActivity extends Activity implements TvConnection.Listener {
             }
         });
         LinearLayout actions=row(root,8);
-        Button start=button("Lihat layar",accent,background);
+        Button start=button("Mulai",accent,background);
+        start.setContentDescription("Lihat layar TV");
+        addLeadingIcon(start,R.drawable.ic_play,background);
         start.setOnClickListener(v->{
             String host=prefs.getString("host","");
             if(host.isEmpty()){notice("Hubungkan ke TV dahulu.");return;}
             if(preview.isRunning()){notice("Pratinjau sedang berjalan. Hentikan sebelum memulai lagi.");return;}
+            previewRequested=true;
+            previewPlaceholder.setText("Menunggu izin di TV");
+            previewPlaceholder.setVisibility(View.VISIBLE);
             preview.start(host);
         });
         add(actions,start,50);
         Button stop=button("Hentikan",panel,ink);
-        stop.setOnClickListener(v->{preview.stop(true);previewStatus.setText("Berbagi layar dihentikan.");});
+        addLeadingIcon(stop,R.drawable.ic_stop,ink);
+        stop.setOnClickListener(v->{
+            previewRequested=false;
+            preview.stop(true);
+            previewImage.setImageDrawable(null);
+            if(currentFrame!=null){currentFrame.bitmap.recycle();currentFrame=null;}
+            previewPlaceholder.setText("Pratinjau dihentikan");
+            previewPlaceholder.setVisibility(View.VISIBLE);
+            previewStatus.setText("Berbagi layar dihentikan.");
+        });
         add(actions,stop,50);
         LinearLayout pointerActions=row(root,8);
-        Button enable=button("Aktifkan kursor TV",panel,ink);
+        Button enable=button("Aktifkan kursor",panel,ink);
         enable.setOnClickListener(v->connection.launch("pointer"));
         add(pointerActions,enable,50);
         Button click=button("Klik kursor",panel,ink);
         click.setOnClickListener(v->preview.pointer(pointerX,pointerY,true));
         add(pointerActions,click,50);
-        TextView pad=label("Touchpad · geser untuk memindahkan kursor",13,muted);
+        TextView pad=label("Geser untuk memindahkan kursor",13,muted);
+        pad.setContentDescription("Touchpad TV. Geser untuk memindahkan kursor, ketuk untuk klik.");
+        pad.setCompoundDrawables(null,icon(R.drawable.ic_mouse,muted,24),null,null);
+        pad.setCompoundDrawablePadding(dp(8));
         pad.setGravity(Gravity.CENTER);
         pad.setBackground(drawable(panel,16));
         LinearLayout.LayoutParams padParams=new LinearLayout.LayoutParams(-1,dp(110));
         padParams.topMargin=dp(10);root.addView(pad,padParams);
+        pad.setOnClickListener(v->preview.pointer(pointerX,pointerY,true));
         pad.setOnTouchListener((view,event)->{
             if(event.getAction()==MotionEvent.ACTION_DOWN){touchX=event.getX();touchY=event.getY();touchTime=System.currentTimeMillis();}
             if(event.getAction()==MotionEvent.ACTION_MOVE){
@@ -470,8 +620,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
                 preview.pointer(pointerX,pointerY,false);
             }
             if(event.getAction()==MotionEvent.ACTION_UP){
-                if(System.currentTimeMillis()-touchTime<180)preview.pointer(pointerX,pointerY,true);
-                view.performClick();
+                if(System.currentTimeMillis()-touchTime<180)view.performClick();
             }
             if(event.getAction()==MotionEvent.ACTION_DOWN)view.getParent().requestDisallowInterceptTouchEvent(true);
             if(event.getAction()==MotionEvent.ACTION_UP || event.getAction()==MotionEvent.ACTION_CANCEL)view.getParent().requestDisallowInterceptTouchEvent(false);
@@ -509,12 +658,20 @@ public class MainActivity extends Activity implements TvConnection.Listener {
     private void stopDiscovery(){
         if(discovery!=null){try{nsd.stopServiceDiscovery(discovery);}catch(RuntimeException ignored){}discovery=null;}
     }
-    public void status(String text){runOnUiThread(()->status.setText(text));}
-    public void ready(){status("● Terhubung · "+prefs.getString("host",""));}
+    public void status(String text){runOnUiThread(()->{
+        status.setText(text);status.setTextColor(muted);
+        statusDot.setBackground(drawable(Color.rgb(222,190,119),6));
+    });}
+    public void ready(){
+        status("Terhubung · "+prefs.getString("host",""));
+        runOnUiThread(()->{status.setTextColor(ink);statusDot.setBackground(drawable(accent,6));});
+    }
     public void notice(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
     public void error(String text){
         runOnUiThread(()->{
             status.setText(text);
+            status.setTextColor(Color.rgb(255,187,183));
+            statusDot.setBackground(drawable(Color.rgb(255,187,183),6));
             Toast.makeText(this,text,Toast.LENGTH_LONG).show();
         });
     }

@@ -36,7 +36,14 @@ if (Test-Path $passwordFile) {
 }
 foreach ($module in @('app','tv')) {
     $out = Join-Path $build $module
-    New-Item -ItemType Directory -Force "$out/classes","$out/dex" | Out-Null
+    New-Item -ItemType Directory -Force "$out/classes","$out/dex","$out/generated" | Out-Null
+    $classesRoot = (Resolve-Path "$out/classes").Path
+    Get-ChildItem -LiteralPath $classesRoot -Recurse -File -Filter '*.class' | ForEach-Object {
+        if (-not $_.FullName.StartsWith($classesRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Lokasi class berada di luar direktori build'
+        }
+        Remove-Item -LiteralPath $_.FullName
+    }
     $src = Join-Path $root "$module/src/main"
     $manifest = [IO.File]::ReadAllText("$src/AndroidManifest.xml")
     $package = if ($module -eq 'app') {'id.pribadi.remote'} else {'id.pribadi.tv'}
@@ -48,9 +55,9 @@ foreach ($module in @('app','tv')) {
         if ($LASTEXITCODE) { throw 'Kompilasi resource gagal' }
         $resources = @("$out/compiled.zip")
     }
-    & "$tools/aapt2.exe" link @resources -I $android --manifest "$out/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name 0.1 -o "$out/resources.apk"
+    & "$tools/aapt2.exe" link @resources --java "$out/generated" -I $android --manifest "$out/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 35 --version-code 2 --version-name 0.2 -o "$out/resources.apk"
     if ($LASTEXITCODE) { throw 'AAPT gagal' }
-    $sources = @(Get-ChildItem "$src/java" -Recurse -Filter '*.java' | ForEach-Object {$_.FullName})
+    $sources = @(Get-ChildItem "$src/java","$out/generated" -Recurse -Filter '*.java' | ForEach-Object {$_.FullName})
     & "$javaBin/javac.exe" -encoding UTF-8 -source 17 -target 17 -classpath $android -d "$out/classes" @sources
     if ($LASTEXITCODE) { throw 'Kompilasi Java gagal' }
     $classes = @(Get-ChildItem "$out/classes" -Recurse -Filter '*.class' | ForEach-Object {$_.FullName})
