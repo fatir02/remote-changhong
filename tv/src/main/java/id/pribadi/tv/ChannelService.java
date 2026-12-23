@@ -74,7 +74,7 @@ public class ChannelService extends Service {
     @Override public void onDestroy(){
         handler.removeCallbacksAndMessages(null);
         try{if(server!=null)server.close();}catch(IOException ignored){}
-        try{if(peer!=null)peer.close();}catch(IOException ignored){}
+        SocketCloser.close(peer);
         worker.shutdownNow();
         super.onDestroy();
     }

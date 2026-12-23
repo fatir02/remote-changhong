@@ -91,14 +91,20 @@ final class ScreenPreview {
                 }
                 long elapsed=System.nanoTime()-measuredAt;
                 if(elapsed>=2000000000L){
-                    String stats=String.format(java.util.Locale.US,"Layar langsung · %.0f FPS · jaringan %d ms",frameCount*1000000000d/elapsed,(System.nanoTime()-requestedAt)/1000000);
+                    String stats=frameCount==0 ?
+                        "Tidak ada bingkai baru · layar diam atau konten dilindungi" :
+                        String.format(java.util.Locale.US,"Layar langsung · %.0f FPS · jaringan %d ms",
+                            frameCount*1000000000d/elapsed,(System.nanoTime()-requestedAt)/1000000);
                     listener.status(stats);
                     android.util.Log.i("PreviewStats",stats);
                     measuredAt=System.nanoTime();frameCount=0;
                 }
-                Thread.sleep(35);
+                // Include download/decode time in the 60 Hz budget instead of adding 16 ms to every frame.
+                long remaining=16666667L-(System.nanoTime()-requestedAt);
+                if(remaining>0)TimeUnit.NANOSECONDS.sleep(remaining);
             }
         } catch(Exception error) {
+            android.util.Log.w("RemotePreview","Preview connection failed",error);
             if(!stopped)listener.status("Pratinjau belum tersedia. Pasang pendamping dan setujui izin layar di TV.");
         } finally {
             closeSocket();
@@ -107,7 +113,7 @@ final class ScreenPreview {
     }
     private synchronized Touch takeTouch(){return touches.pollFirst();}
     synchronized void pointer(float x,float y,boolean click) {
-        if(stopped)return;
+        if(stopped){listener.status("Mulai layar TV terlebih dahulu untuk memakai kursor.");return;}
         if(!click) touches.removeIf(touch->touch.type==2);
         if(touches.size()<12)touches.addLast(new Touch(click?3:2,x,y,0,0,0));
     }
@@ -123,7 +129,7 @@ final class ScreenPreview {
     }
     private void closeSocket() {
         SSLSocket old=socket;socket=null;
-        if(old!=null)try{old.close();}catch(IOException ignored){}
+        SocketCloser.close(old);
     }
     void shutdown(){stop(false);worker.shutdownNow();}
 }

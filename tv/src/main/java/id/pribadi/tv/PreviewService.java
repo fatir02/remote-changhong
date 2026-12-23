@@ -28,7 +28,14 @@ public class PreviewService extends Service {
     private VirtualDisplay display;
     private ImageReader reader;
     private HandlerThread captureThread;
+    private Handler captureHandler;
+    private boolean captureScheduled;
     private long lastFrame,lastClient;
+    // Keep CPU encoding below roughly half a core; never queue old frames.
+    private long encodeAverageNanos;
+    private Bitmap rawFrame,outputFrame;
+    private Canvas frameCanvas;
+    private final ByteArrayOutputStream encodedFrame=new ByteArrayOutputStream(65536);
     private Handler main;
     private final Runnable idleCheck=new Runnable() {
         public void run() {
@@ -69,10 +76,21 @@ public class PreviewService extends Service {
             captureThread.start();
             DisplayMetrics metrics=new DisplayMetrics();
             ((android.view.WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
-            int width=640;
-            int height=Math.max(2,Math.round(640f*metrics.heightPixels/metrics.widthPixels));
+            int width=480;
+            int height=Math.max(2,Math.round(480f*metrics.heightPixels/metrics.widthPixels));
             reader=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2);
-            reader.setOnImageAvailableListener(source->capture(source,width,height),new Handler(captureThread.getLooper()));
+            captureHandler=new Handler(captureThread.getLooper());
+            reader.setOnImageAvailableListener(source->{
+                if(captureScheduled || !running.get())return;
+                captureScheduled=true;
+                long interval=Math.max(16666667L,encodeAverageNanos*2);
+                long remaining=interval-(System.nanoTime()-lastFrame);
+                long delay=Math.max(0,(remaining+999999)/1000000);
+                captureHandler.postDelayed(()->{
+                    captureScheduled=false;
+                    if(running.get())capture(source,width,height);
+                },delay);
+            },captureHandler);
             display=projection.createVirtualDisplay("Remote preview",width,height,metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,null);
             network.execute(this::accept);
@@ -85,18 +103,27 @@ public class PreviewService extends Service {
     }
     private void capture(ImageReader source,int width,int height) {
         try(Image image=source.acquireLatestImage()) {
-            if(image==null || System.currentTimeMillis()-lastFrame<66)return;
-            lastFrame=System.currentTimeMillis();
+            if(image==null)return;
+            if(client==null)return;
+            lastFrame=System.nanoTime();
             Image.Plane plane=image.getPlanes()[0];
             int padded=plane.getRowStride()/plane.getPixelStride();
-            Bitmap raw=Bitmap.createBitmap(padded,height,Bitmap.Config.ARGB_8888);
-            raw.copyPixelsFromBuffer(plane.getBuffer());
-            Bitmap cropped=Bitmap.createBitmap(raw,0,0,width,height);
-            ByteArrayOutputStream out=new ByteArrayOutputStream();
-            cropped.compress(Bitmap.CompressFormat.JPEG,60,out);
-            jpeg=out.toByteArray();
-            if(cropped!=raw)cropped.recycle();
-            raw.recycle();
+            if(rawFrame==null || rawFrame.getWidth()!=padded) {
+                if(rawFrame!=null)rawFrame.recycle();
+                rawFrame=Bitmap.createBitmap(padded,height,Bitmap.Config.ARGB_8888);
+            }
+            if(outputFrame==null) {
+                outputFrame=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+                frameCanvas=new Canvas(outputFrame);
+            }
+            plane.getBuffer().rewind();
+            rawFrame.copyPixelsFromBuffer(plane.getBuffer());
+            frameCanvas.drawBitmap(rawFrame,0,0,null);
+            encodedFrame.reset();
+            outputFrame.compress(Bitmap.CompressFormat.JPEG,45,encodedFrame);
+            jpeg=encodedFrame.toByteArray();
+            long cost=System.nanoTime()-lastFrame;
+            encodeAverageNanos=encodeAverageNanos==0?cost:(encodeAverageNanos*7+cost)/8;
         } catch(RuntimeException error) {Log.w("TVPreview","Frame unavailable",error);}
     }
     private void accept() {
@@ -148,7 +175,14 @@ public class PreviewService extends Service {
         running.set(false);
         if(main!=null)main.removeCallbacksAndMessages(null);
         try{if(server!=null)server.close();}catch(IOException ignored){}
-        try{if(client!=null)client.close();}catch(IOException ignored){}
+        SocketCloser.close(client);
+        if(captureHandler!=null) {
+            captureHandler.removeCallbacksAndMessages(null);
+            captureHandler.post(()->{
+                if(rawFrame!=null){rawFrame.recycle();rawFrame=null;}
+                if(outputFrame!=null){outputFrame.recycle();outputFrame=null;}
+            });
+        }
         if(display!=null)display.release();
         if(reader!=null)reader.close();
         if(projection!=null)projection.stop();

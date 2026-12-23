@@ -79,7 +79,7 @@ final class ChannelClient {
     }
     private void closeSocket(){
         SSLSocket old=socket;socket=null;
-        if(old!=null)try{old.close();}catch(IOException ignored){}
+        SocketCloser.close(old);
     }
     void cancel(){generation++;closed=true;closeSocket();}
     void shutdown(){cancel();worker.shutdownNow();}

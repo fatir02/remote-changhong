@@ -79,6 +79,12 @@ public class MainActivity extends Activity {
                         } catch(RuntimeException error) {text.setText("Berbagi layar tidak tersedia pada TV ini.");}
                     }).setNegativeButton("Batal",(d,w)->finish()).show();
                 return;
+            case "control":
+                String controller=uri.getQueryParameter("client");
+                if(controller==null || controller.length()>8192){text.setText("Identitas HP tidak valid.");return;}
+                if(PointerService.connectControl(controller)){finish();return;}
+                android.widget.Toast.makeText(this,"Aktifkan Kursor Remote di Aksesibilitas, lalu coba lagi dari HP.",android.widget.Toast.LENGTH_LONG).show();
+                intent=new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);break;
             case "pointer":
                 intent=new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);break;
             case "wifi": intent = new Intent(Settings.ACTION_WIFI_SETTINGS); break;

@@ -9,22 +9,63 @@ import android.os.*;
 import android.util.DisplayMetrics;
 
 public class PointerService extends AccessibilityService {
-    private static PointerService instance;
+    private static volatile PointerService instance;
+    private ControlServer controlServer;
     private View pointer;
     private WindowManager windows;
     private WindowManager.LayoutParams layout;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private float x=.5f,y=.5f;
+    private float targetX=.5f,targetY=.5f;
+    private boolean motionPosted;
     @Override public void onAccessibilityEvent(AccessibilityEvent event){}
     @Override public void onInterrupt(){}
     @Override protected void onServiceConnected() {
         instance=this;
         windows=(WindowManager)getSystemService(WINDOW_SERVICE);
     }
+    static boolean connectControl(String certificate) {
+        PointerService service=instance;
+        if(service==null)return false;
+        if(service.controlServer!=null)service.controlServer.close();
+        service.controlServer=new ControlServer(service,certificate);
+        service.controlServer.start();
+        return true;
+    }
+    boolean replaceFocusedText(String text) {
+        // The input-method window can be active while the editable field belongs to the app window.
+        for(android.view.accessibility.AccessibilityWindowInfo window:getWindows()) {
+            if(window.getType()!=android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION)continue;
+            AccessibilityNodeInfo root=window.getRoot();
+            if(applyText(root,text))return true;
+        }
+        return applyText(getRootInActiveWindow(),text);
+    }
+    private boolean applyText(AccessibilityNodeInfo root,String text) {
+        if(root==null)return false;
+        AccessibilityNodeInfo focused=root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        try {
+            if(focused==null || !focused.isEditable())return false;
+            Bundle args=new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text);
+            return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args);
+        } finally {if(focused!=null)focused.recycle();root.recycle();}
+    }
     static boolean available(){return instance!=null;}
     static void move(float x,float y,boolean click) {
         PointerService service=instance;
-        if(service!=null) service.handler.post(()->service.update(x,y,click));
+        if(service==null)return;
+        synchronized(service) {
+            service.targetX=x;service.targetY=y;
+            if(click){service.handler.post(()->service.update(x,y,true));return;}
+            if(service.motionPosted)return;
+            service.motionPosted=true;
+        }
+        service.handler.post(()->Choreographer.getInstance().postFrameCallback(time->{
+            float nx,ny;
+            synchronized(service){nx=service.targetX;ny=service.targetY;service.motionPosted=false;}
+            service.update(nx,ny,false);
+        }));
     }
     static void swipe(float x1,float y1,float x2,float y2,int duration) {
         PointerService service=instance;
@@ -115,6 +156,7 @@ public class PointerService extends AccessibilityService {
         return false;
     }
     @Override public void onDestroy() {
+        if(controlServer!=null)controlServer.close();
         if(pointer!=null) windows.removeView(pointer);
         pointer=null;instance=null;
         super.onDestroy();

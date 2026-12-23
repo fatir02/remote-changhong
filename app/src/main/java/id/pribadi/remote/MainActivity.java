@@ -21,19 +21,26 @@ public class MainActivity extends Activity implements TvConnection.Listener {
     private final int ink=Color.rgb(239,244,243), muted=Color.rgb(161,181,188), accent=Color.rgb(137,231,192);
     private TextView status;
     private View statusDot;
+    private View previewSection;
     private TextView previewPlaceholder;
     private boolean previewRequested;
     private ScrollView contentScroll;
     private TvConnection connection;
     private ScreenPreview preview;
+    private ControlClient inputControl;
+    private EditText voiceTarget;
     private ChannelClient channelClient;
     private boolean channelsLoading;
     private Button channelButton;
     private TextView previewStatus;
     private ImageView previewImage;
     private BitmapHolder currentFrame;
+    private final Object frameLock=new Object();
+    private android.graphics.Bitmap pendingFrame;
+    private boolean framePosted;
     private float pointerX=.5f,pointerY=.5f,touchX,touchY;
     private long touchTime;
+    private float touchDistance;
     private static final class BitmapHolder {
         final android.graphics.Bitmap bitmap;
         BitmapHolder(android.graphics.Bitmap bitmap){this.bitmap=bitmap;}
@@ -86,6 +93,11 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         titleGroup.addView(title);
         titleGroup.addView(label("Changhong · AI PONT",13,muted));
         header.addView(titleGroup,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton screen=iconButton("Layar TV dan kursor",R.drawable.ic_cast,panel,ink);
+        screen.setOnClickListener(v->contentScroll.smoothScrollTo(0,previewSection.getTop()));
+        LinearLayout.LayoutParams screenParams=new LinearLayout.LayoutParams(dp(48),dp(48));
+        screenParams.rightMargin=dp(8);
+        header.addView(screen,screenParams);
         ImageButton more=iconButton("Kontrol lainnya",R.drawable.ic_more,panel,ink);
         more.setOnClickListener(v->more());
         header.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -209,6 +221,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         resumed=false;
         handler.removeCallbacks(repeat);
         handler.removeCallbacksAndMessages(null);
+        synchronized(frameLock){if(pendingFrame!=null)pendingFrame.recycle();pendingFrame=null;framePosted=false;}
         repeatKey=-1;
         stopDiscovery();
         connection.disconnect();
@@ -219,7 +232,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         if(pairingDialog!=null) pairingDialog.dismiss();
         super.onPause();
     }
-    @Override public void onDestroy() {if(preview!=null)preview.shutdown();channelClient.shutdown();connection.shutdown();super.onDestroy();}
+    @Override public void onDestroy() {if(preview!=null)preview.shutdown();if(inputControl!=null)inputControl.shutdown();channelClient.shutdown();connection.shutdown();super.onDestroy();}
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
     private TextView label(String value,int size,int color) {
         TextView view=new TextView(this);
@@ -409,6 +422,24 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         }));
         dialog.show();
     }
+    private void voice(EditText target) {
+        voiceTarget=target;
+        Intent speech=new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        speech.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        speech.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"id-ID");
+        speech.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Ucapkan teks untuk TV");
+        try{startActivityForResult(speech,81);}
+        catch(android.content.ActivityNotFoundException unavailable){voiceTarget=null;notice("Pengenalan suara belum tersedia di HP ini.");}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data) {
+        super.onActivityResult(request,result,data);
+        if(request!=81)return;
+        if(result==RESULT_OK && data!=null && voiceTarget!=null){
+            ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if(words!=null && !words.isEmpty()){voiceTarget.setText(words.get(0));voiceTarget.setSelection(voiceTarget.length());}
+        }
+        voiceTarget=null;
+    }
     private void keyboard() {
         LinearLayout box=new LinearLayout(this);
         box.setPadding(dp(16),0,dp(16),0);box.setOrientation(1);
@@ -417,6 +448,10 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         EditText edit=input("Teks untuk TV");
         edit.setSingleLine(false);
         box.addView(edit);
+        Button speak=button("Bicara jadi teks",panel,ink);
+        speak.setOnClickListener(v->voice(edit));box.addView(speak);
+        TextView voiceHint=label("Suara diproses oleh layanan pengenalan suara HP. Periksa hasil sebelum Kirim.",12,muted);
+        box.addView(voiceHint);
         LinearLayout actions=row(box,8);
         Button erase=button("Hapus di TV",panel,ink);
         erase.setOnClickListener(v -> connection.key(67));
@@ -428,8 +463,14 @@ public class MainActivity extends Activity implements TvConnection.Listener {
             .setPositiveButton("Kirim",null).setNegativeButton("Tutup",null).create();
         dialog.setOnShowListener(d -> {
             dialog.getButton(-1).setOnClickListener(v -> {
-                connection.text(edit.getText().toString());
-                edit.setText("");
+                String value=edit.getText().toString();
+                if(value.isEmpty())return;
+                dialog.getButton(-1).setEnabled(false);
+                inputControl.text(prefs.getString("host",""),value,ok->runOnUiThread(()->{
+                    dialog.getButton(-1).setEnabled(true);
+                    if(ok){if(edit.getText().toString().equals(value))edit.setText("");notice("Teks diterapkan di TV.");}
+                    else notice("Teks belum diterapkan. Pilih kolom teks di TV dan coba lagi; tulisan di HP tetap disimpan.");
+                }));
             });
             edit.requestFocus();
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
@@ -489,7 +530,8 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         });
     }
     private void addPreview(LinearLayout root) {
-        TextView heading=label("Layar TV",22,ink);
+        TextView heading=label("Layar TV dan kursor",22,ink);
+        previewSection=heading;
         heading.setPadding(0,dp(28),0,dp(6));
         root.addView(heading);
         previewStatus=label("Mulai dari HP, lalu setujui berbagi layar di TV.",13,muted);
@@ -520,15 +562,25 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         LinearLayout.LayoutParams frameParams=new LinearLayout.LayoutParams(-1,-2);
         frameParams.topMargin=dp(12);
         root.addView(frame,frameParams);
+        inputControl=new ControlClient(this,connection,value->runOnUiThread(()->notice(value)));
         preview=new ScreenPreview(this,connection,new ScreenPreview.Listener(){
             public void status(String value){runOnUiThread(()->previewStatus.setText(value));}
             public void frame(android.graphics.Bitmap bitmap){
-                runOnUiThread(()->{
-                    if(!resumed || !previewRequested){bitmap.recycle();return;}
+                synchronized(frameLock) {
+                    if(pendingFrame!=null)pendingFrame.recycle();
+                    pendingFrame=bitmap;
+                    if(framePosted)return;
+                    framePosted=true;
+                }
+                handler.post(()->{
+                    android.graphics.Bitmap latest;
+                    synchronized(frameLock){latest=pendingFrame;pendingFrame=null;framePosted=false;}
+                    if(latest==null)return;
+                    if(!resumed || !previewRequested){latest.recycle();return;}
                     previewPlaceholder.setVisibility(View.GONE);
                     BitmapHolder old=currentFrame;
-                    currentFrame=new BitmapHolder(bitmap);
-                    previewImage.setImageBitmap(bitmap);
+                    currentFrame=new BitmapHolder(latest);
+                    previewImage.setImageBitmap(latest);
                     if(old!=null)old.bitmap.recycle();
                 });
             }
@@ -547,6 +599,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
                 return new float[]{x,y};
             }
             public boolean onTouch(View view,MotionEvent event) {
+                if(currentFrame==null)return false;
                 float[] point=position(view,event);
                 if(event.getAction()==MotionEvent.ACTION_DOWN) {
                     valid=point!=null;
@@ -558,7 +611,7 @@ public class MainActivity extends Activity implements TvConnection.Listener {
                         pointerX=point[0];pointerY=point[1];
                         float distance=(float)Math.hypot(point[0]-startX,point[1]-startY);
                         if(distance>.025f)preview.swipe(startX,startY,point[0],point[1],(int)(System.currentTimeMillis()-started));
-                        else preview.pointer(point[0],point[1],true);
+                        else inputControl.pointer(prefs.getString("host",""),point[0],point[1],true);
                         view.performClick();
                     }
                     valid=false;
@@ -596,12 +649,16 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         add(actions,stop,50);
         LinearLayout pointerActions=row(root,8);
         Button enable=button("Aktifkan kursor",panel,ink);
-        enable.setOnClickListener(v->connection.launch("pointer"));
+        enable.setOnClickListener(v->inputControl.pointer(prefs.getString("host",""),pointerX,pointerY,false));
         add(pointerActions,enable,50);
         Button click=button("Klik kursor",panel,ink);
-        click.setOnClickListener(v->preview.pointer(pointerX,pointerY,true));
+        click.setOnClickListener(v->inputControl.pointer(prefs.getString("host",""),pointerX,pointerY,true));
         add(pointerActions,click,50);
-        TextView pad=label("Geser untuk memindahkan kursor",13,muted);
+        Button permission=button("Izin kursor di TV",panel,ink);
+        permission.setOnClickListener(v->connection.launch("pointer"));
+        LinearLayout cursorOptions=row(root,8);add(cursorOptions,permission,50);
+        Button off=button("Matikan kursor",panel,ink);off.setOnClickListener(v->inputControl.stop());add(cursorOptions,off,50);
+        TextView pad=label("Touchpad - geser dan ketuk tanpa transmisi",13,muted);
         pad.setContentDescription("Touchpad TV. Geser untuk memindahkan kursor, ketuk untuk klik.");
         pad.setCompoundDrawables(null,icon(R.drawable.ic_mouse,muted,24),null,null);
         pad.setCompoundDrawablePadding(dp(8));
@@ -609,18 +666,19 @@ public class MainActivity extends Activity implements TvConnection.Listener {
         pad.setBackground(drawable(panel,16));
         LinearLayout.LayoutParams padParams=new LinearLayout.LayoutParams(-1,dp(110));
         padParams.topMargin=dp(10);root.addView(pad,padParams);
-        pad.setOnClickListener(v->preview.pointer(pointerX,pointerY,true));
+        pad.setOnClickListener(v->inputControl.pointer(prefs.getString("host",""),pointerX,pointerY,true));
         pad.setOnTouchListener((view,event)->{
-            if(event.getAction()==MotionEvent.ACTION_DOWN){touchX=event.getX();touchY=event.getY();touchTime=System.currentTimeMillis();}
+            if(event.getAction()==MotionEvent.ACTION_DOWN){touchX=event.getX();touchY=event.getY();touchTime=System.currentTimeMillis();touchDistance=0;inputControl.start(prefs.getString("host",""));}
             if(event.getAction()==MotionEvent.ACTION_MOVE){
                 float dx=event.getX()-touchX,dy=event.getY()-touchY;
+                touchDistance+=(float)Math.hypot(dx,dy);
                 pointerX=Math.max(0,Math.min(1,pointerX+dx/view.getWidth()));
                 pointerY=Math.max(0,Math.min(1,pointerY+dy/view.getWidth()));
                 touchX=event.getX();touchY=event.getY();
-                preview.pointer(pointerX,pointerY,false);
+                inputControl.pointer(prefs.getString("host",""),pointerX,pointerY,false);
             }
             if(event.getAction()==MotionEvent.ACTION_UP){
-                if(System.currentTimeMillis()-touchTime<180)view.performClick();
+                if(System.currentTimeMillis()-touchTime<250 && touchDistance<dp(8))view.performClick();
             }
             if(event.getAction()==MotionEvent.ACTION_DOWN)view.getParent().requestDisallowInterceptTouchEvent(true);
             if(event.getAction()==MotionEvent.ACTION_UP || event.getAction()==MotionEvent.ACTION_CANCEL)view.getParent().requestDisallowInterceptTouchEvent(false);

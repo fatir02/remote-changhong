@@ -32,7 +32,7 @@ final class TvConnection {
     private volatile boolean closed=true;
     private volatile boolean ready;
     private volatile int imeCounter, fieldCounter;
-    private boolean hasImeCounter,hasFieldCounter;
+    private volatile boolean hasImeCounter,hasFieldCounter;
     private volatile int generation;
     private String lastShortcut;
     private final ArrayDeque<PendingCommand> pending=new ArrayDeque<>();
@@ -301,15 +301,27 @@ final class TvConnection {
     void tune(long channel) {
         command(Wire.bytes(90,Wire.text(1,"changhongremote://open?target=tune&id="+channel)));
     }
+    void openControl(String certificate) {
+        command(Wire.bytes(90,Wire.text(1,"changhongremote://open?target=control&client="+android.net.Uri.encode(certificate))));
+    }
     void openPreview(String certificate) {
         command(Wire.bytes(90,Wire.text(1,"changhongremote://open?target=preview&client="+android.net.Uri.encode(certificate))));
     }
-    void text(String text) {
-        if(text.isEmpty()) return;
+    boolean text(String text) {
+        if(text.isEmpty())return false;
+        if(!ready) {
+            listener.notice("Teks belum dikirim. Tunggu koneksi TV tersambung.");
+            return false;
+        }
+        if((features&4)==0 || !hasFieldCounter) {
+            listener.notice("Pilih kolom teks di TV terlebih dahulu, lalu tekan Kirim lagi.");
+            return false;
+        }
         android.util.Log.i("RemoteKeyboard","Sending to field "+fieldCounter+" with IME "+imeCounter);
         byte[] value=Wire.join(Wire.number(1,text.length()),Wire.number(2,text.length()),Wire.text(3,text));
         command(Wire.bytes(21,Wire.join(Wire.number(1,imeCounter),Wire.number(2,fieldCounter),
             Wire.bytes(3,Wire.join(Wire.number(1,1),Wire.bytes(2,value))))));
+        return true;
     }
     void disconnect() {
         generation++;
@@ -321,6 +333,6 @@ final class TvConnection {
     }
     void shutdown() {disconnect();worker.shutdownNow();writer.shutdownNow();watchdog.shutdownNow();}
     private static void closeSocket(SSLSocket socket) {
-        if(socket!=null) try{socket.close();}catch(IOException ignored){}
+        SocketCloser.close(socket);
     }
 }

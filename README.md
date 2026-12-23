@@ -19,7 +19,7 @@ APK berhasil dibangun dan diverifikasi. Tampilan versi ini diperiksa pada emulat
 - Keyboard HP untuk mengetik pada kolom yang dipilih di TV.
 - Daftar saluran TV yang dibaca dari TV, pencarian nama, dan pemilihan saluran.
 - Pintasan YouTube, Netflix, Spotify, Wi-Fi, Bluetooth, dan Setelan TV.
-- Pratinjau layar TV di bawah remote, dengan target maksimal sekitar 15 FPS.
+- Pratinjau layar TV di bawah remote, dengan target hingga 60 FPS yang menyesuaikan beban TV.
 - Ketuk gambar TV untuk memilih, geser untuk menggulir, serta touchpad dan kursor.
 - Mulai dan hentikan transmisi dari HP.
 - Pairing awal melalui kode pada TV dan penyambungan ulang menggunakan identitas yang tersimpan.
@@ -59,7 +59,7 @@ Pencarian otomatis saat ini mengenali nama AI PONT. Untuk model lain, gunakan al
 
 Aksesibilitas dipakai untuk membaca struktur elemen layar dan menjalankan aksi klik atau gulir. TV yang diuji membatalkan suntikan sentuhan mentah. Dukungan sentuhan bergantung pada aksi aksesibilitas yang disediakan aplikasi tujuan.
 
-Pendamping berhenti menangkap layar setelah sekitar satu menit tanpa permintaan dari HP. Pratinjau memakai JPEG berukuran lebar 640 piksel. FPS dan jeda aktual bergantung pada TV, perubahan gambar, dan jaringan. Video yang dilindungi aplikasi dapat terlihat hitam.
+Pendamping berhenti menangkap layar setelah sekitar satu menit tanpa permintaan dari HP. Pratinjau ringan memakai JPEG lebar 480 piksel, buffer tangkapan yang dipakai ulang, dan hanya bingkai terbaru. Target 60 FPS bukan jaminan: penangkapan otomatis diperlambat bila waktu encoding meningkat agar beban TV terkendali. FPS dan jeda aktual bergantung pada TV, perubahan gambar, dan jaringan. Video yang dilindungi aplikasi dapat terlihat hitam.
 
 ## Privasi dan koneksi
 
@@ -130,3 +130,9 @@ Format protokol kontrol mengacu pada Android TV Remote v2 dan proyek androidtvre
 - https://github.com/tronikos/androidtvremote2
 - https://developer.android.com/media/grow/media-projection
 - https://developer.android.com/guide/topics/ui/accessibility/service
+
+### Kursor, teks, dan suara
+
+Aktifkan **Kursor Remote** di Aksesibilitas TV melalui tombol **Izin kursor di TV**. Setelah itu **Aktifkan kursor** dan touchpad dapat dipakai tanpa transmisi layar. Gerakan hanya menyimpan posisi terbaru dan mengikuti pembaruan layar TV. Koneksi kontrol memakai mutual TLS pada port 8745, terpisah dari gambar. Gunakan **Matikan kursor** untuk mengakhiri sesi.
+
+Pilih kolom teks di TV, buka **Keyboard**, lalu **Kirim**. Pendamping menggunakan aksi aksesibilitas SET_TEXT untuk mengganti isi kolom yang sedang fokus; teks di HP baru dihapus setelah TV melaporkan aksi berhasil. Sebagian aplikasi TV tidak menyediakan kolom/aksi aksesibilitas sehingga mungkin belum mendukungnya. **Bicara jadi teks** membuka layanan pengenalan suara HP, menampilkan hasil untuk diperiksa, lalu pengguna menekan Kirim. Ini dikte, bukan pengiriman rekaman audio; pemrosesan suara mengikuti layanan pengenalan suara di HP dan mungkin memakai internet.

@@ -55,7 +55,7 @@ foreach ($module in @('app','tv')) {
         if ($LASTEXITCODE) { throw 'Kompilasi resource gagal' }
         $resources = @("$out/compiled.zip")
     }
-    & "$tools/aapt2.exe" link @resources --java "$out/generated" -I $android --manifest "$out/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 35 --version-code 2 --version-name 0.2 -o "$out/resources.apk"
+    & "$tools/aapt2.exe" link @resources --java "$out/generated" -I $android --manifest "$out/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 35 --version-code 6 --version-name 0.2.4 -o "$out/resources.apk"
     if ($LASTEXITCODE) { throw 'AAPT gagal' }
     $sources = @(Get-ChildItem "$src/java","$out/generated" -Recurse -Filter '*.java' | ForEach-Object {$_.FullName})
     & "$javaBin/javac.exe" -encoding UTF-8 -source 17 -target 17 -classpath $android -d "$out/classes" @sources
